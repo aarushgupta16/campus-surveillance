@@ -1,0 +1,11 @@
+venv/
+__pycache__/
+*.pt
+*.dat
+*.so
+*.dylib
+*.log
+data/
+*.db
+.env
+
