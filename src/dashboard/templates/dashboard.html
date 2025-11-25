@@ -103,54 +103,6 @@
 <body>
   <h1>Campus Surveillance Dashboard</h1>
 
-  <!-- Summary Cards Section -->
-  <div class="summary-cards">
-    <div class="card">
-      <h3>Total Alerts</h3>
-      <p id="total-count">0</p>
-    </div>
-    <div class="card">
-      <h3>Known Persons</h3>
-      <p id="known-count">0</p>
-    </div>
-    <div class="card">
-      <h3>Unknown Persons</h3>
-      <p id="unknown-count">0</p>
-    </div>
-    <div class="card">
-      <h3>Uniform Violations</h3>
-      <p id="uniform-count">0</p>
-    </div>
-  </div>
-
-  <style>
-  .summary-cards {
-    display: flex;
-    justify-content: space-around;
-    width: 95%;
-    margin-bottom: 20px;
-  }
-  .card {
-    background: #1a1a1a;
-    border: 2px solid #ff2d2d;
-    border-radius: 10px;
-    width: 200px;
-    padding: 15px;
-    text-align: center;
-    box-shadow: 0 0 10px rgba(255, 45, 45, 0.3);
-  }
-  .card h3 {
-    color: #ff2d2d;
-    font-size: 16px;
-    margin-bottom: 10px;
-  }
-  .card p {
-    font-size: 24px;
-    font-weight: bold;
-    color: white;
-  }
-  </style>
-
   <div class="container">
     <!-- Live Camera Feed -->
     <div class="video-box">
@@ -179,18 +131,6 @@
   <script>
 const tbody = document.querySelector("#alertsTable tbody");
 
-let total = 0;
-let known = 0;
-let unknown = 0;
-let uniform = 0;
-
-function updateCards() {
-  document.getElementById("total-count").innerText = total;
-  document.getElementById("known-count").innerText = known;
-  document.getElementById("unknown-count").innerText = unknown;
-  document.getElementById("uniform-count").innerText = uniform;
-}
-
 const evtSource = new EventSource("/live_alerts");
 evtSource.onmessage = (e) => {
   const alert = JSON.parse(e.data);
@@ -202,24 +142,12 @@ evtSource.onmessage = (e) => {
     <td>${alert.image ? `<img class="snapshot" src="/${alert.image}" alt="snapshot">` : "N/A"}</td>
   `;
   tbody.insertBefore(row, tbody.firstChild);
-
-  // Update counters live
-  total++;
-  if (alert.person && alert.person !== "Unknown") known++;
-  if (alert.person === "Unknown") unknown++;
-  if (alert.event_type && alert.event_type.toLowerCase().includes("uniform")) uniform++;
-  updateCards();
 };
 
 // Load initial alerts for baseline
 async function fetchInitialAlerts() {
   const res = await fetch("/alerts_data");
   const data = await res.json();
-  total = data.length;
-  known = data.filter(a => a.person && a.person !== "Unknown").length;
-  unknown = data.filter(a => a.person === "Unknown").length;
-  uniform = data.filter(a => a.event_type && a.event_type.toLowerCase().includes("uniform")).length;
-  updateCards();
 
   data.forEach(a => {
     const row = document.createElement("tr");

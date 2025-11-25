@@ -1,12 +1,13 @@
-opencv-python-headless
+Flask
+opencv-python
+face-recognition
 numpy
-Pillow
-flask
-sqlalchemy
-face_recognition
-dlib
-twilio
-reportlab
 torch
 torchvision
-# yolov5 has its own requirements - we'll clone repo
+torchaudio
+ultralytics
+python-dotenv
+requests
+Pillow
+email-validator
+twilio

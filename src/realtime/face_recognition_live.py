@@ -5,6 +5,60 @@ import pickle
 import numpy as np
 import os, time
 import json
+import time
+import threading
+from datetime import datetime, timedelta
+from src.notifications.email_sender import send_uniform_violation_email
+from src.notifications.sms_sender import send_unknown_face_alert, send_dangerous_item_alert
+
+# Dictionary to track uniform violations with timestamps
+uniform_violations = {}
+VIOLATION_COOLDOWN_HOURS = 24  # 24 hours cooldown between notifications
+
+# Dictionary to track last notification times for unknown faces and dangerous items
+last_notification = {}
+NOTIFICATION_COOLDOWN = 300  # 5 minutes in seconds
+
+def should_notify_violation(student_roll):
+    """
+    Check if we should notify about a uniform violation.
+    Returns True if either:
+    1. Student hasn't been recorded before, or
+    2. Last violation was more than 24 hours ago
+    """
+    current_time = datetime.now()
+    
+    if student_roll not in uniform_violations:
+        return True
+    
+    last_violation = uniform_violations[student_roll]
+    time_since_violation = current_time - last_violation
+    
+    return time_since_violation > timedelta(hours=VIOLATION_COOLDOWN_HOURS)
+
+def record_violation(student_roll):
+    """Record a new violation with the current timestamp"""
+    uniform_violations[student_roll] = datetime.now()
+    
+# Background thread to clean up old violations
+def cleanup_old_violations():
+    """Periodically clean up violations older than the cooldown period"""
+    while True:
+        current_time = datetime.now()
+        expired_rolls = [
+            roll for roll, timestamp in uniform_violations.items()
+            if (current_time - timestamp) > timedelta(hours=VIOLATION_COOLDOWN_HOURS)
+        ]
+        
+        for roll in expired_rolls:
+            uniform_violations.pop(roll, None)
+        
+        # Check every hour
+        time.sleep(3600)  # 3600 seconds = 1 hour
+
+# Start cleanup thread
+cleanup_thread = threading.Thread(target=cleanup_old_violations, daemon=True)
+cleanup_thread.start()
 
 def log_alert(event_type, description, image_path=""):
     """Append an alert record to data/logs/alerts.json (keeps last 50)."""
@@ -111,6 +165,33 @@ while True:
             name = "Unknown"
             label = "Unknown Person"
             color = (0, 0, 255)
+            
+            # Save the frame with detection
+            os.makedirs("data/unknown_faces", exist_ok=True)
+            ts = time.strftime("%Y%m%d_%H%M%S")
+            snapshot_path = f"data/unknown_faces/unknown_{ts}.jpg"
+            cv2.imwrite(snapshot_path, frame)
+            
+            # Check if we should send a notification for this unknown face
+            current_time = time.time()
+            last_notif_time = last_notification.get('unknown_face', 0)
+            
+            if current_time - last_notif_time >= NOTIFICATION_COOLDOWN:
+                # Send SMS alert for unknown face
+                send_unknown_face_alert(
+                    location="Main Campus Entrance",
+                    image_url=snapshot_path  # In a real app, this would be a URL to the image
+                )
+                
+                # Update last notification time
+                last_notification['unknown_face'] = current_time
+                
+                # Log the alert
+                log_alert("Unknown Person Detected", 
+                         "An unknown person was detected at the entrance", 
+                         snapshot_path)
+            else:
+                print("⏳ Skipping duplicate unknown face notification (cooldown active)")
 
         recognized_names.append(name)
 
@@ -141,6 +222,24 @@ while True:
                 cv2.imwrite(snapshot_path, frame)
                 log_alert("Uniform Violation", f"{name} not wearing uniform", snapshot_path)
                 print("📝 Logged uniform violation to alerts.json")
+                
+
+                # Check if we should notify about this violation
+                if should_notify_violation(name):
+                    # Send email notification
+                    violation_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                    student_email = f"{name}@mail.jiit.ac.in"
+                    send_uniform_violation_email(
+                        student_roll=name,
+                        student_email=student_email,
+                        violation_time=violation_time,
+                        fine_amount=700
+                    )
+                    # Record this violation
+                    record_violation(name)
+                    print(f"📧 Email notification sent to {name}")
+                else:
+                    print(f"⏳ Skipping email for {name} - already notified within last {VIOLATION_COOLDOWN_HOURS} hours")
 
             print(f"Recognized: {name}")
             print(uniform_text)
@@ -161,6 +260,41 @@ while True:
         print("\n🚨 SECURITY ALERT — HAZARDOUS OBJECT DETECTED! 🚨")
         os.makedirs("data/anomalies", exist_ok=True)
         ts = time.strftime("%Y%m%d_%H%M%S")
+        
+        # Get the most confident detection
+        if detections:
+            top_detection = max(detections, key=lambda x: x['conf'])
+            item_name = top_detection.get('label', 'unknown object')
+            confidence = top_detection.get('conf', 0) * 100
+            
+            # Create a unique key for this specific dangerous item
+            item_key = f"dangerous_item_{item_name.lower()}"
+            current_time = time.time()
+            last_notif_time = last_notification.get(item_key, 0)
+            
+            # Check if we should send a notification for this item
+            if current_time - last_notif_time >= NOTIFICATION_COOLDOWN:
+                # Save the frame with detection
+                snapshot_path = f"data/anomalies/dangerous_item_{item_name.lower()}_{ts}.jpg"
+                cv2.imwrite(snapshot_path, frame)
+                
+                # Send SMS alert for dangerous item
+                send_dangerous_item_alert(
+                    item_name=item_name,
+                    confidence=confidence,
+                    location="Main Campus",
+                    image_url=snapshot_path  # In a real app, this would be a URL to the image
+                )
+                
+                # Update last notification time for this item
+                last_notification[item_key] = current_time
+                
+                # Log the alert
+                log_alert("Dangerous Item Detected", 
+                         f"{item_name} detected with {confidence:.1f}% confidence", 
+                         snapshot_path)
+            else:
+                print(f"⏳ Skipping duplicate {item_name} notification (cooldown active)")
 
         for d in detections:
             label = d["label"]
