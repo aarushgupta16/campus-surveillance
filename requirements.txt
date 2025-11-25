@@ -10,3 +10,4 @@ python-dotenv
 requests
 Pillow
 email-validator
+twilio
